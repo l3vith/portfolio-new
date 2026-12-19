@@ -13,21 +13,22 @@
       <p>{project.client ? project.client + '. ' : ''}{project.when}.</p>
       {#each project.summary as paragraph}<p>{paragraph}</p>{/each}
       {#if project.demo}<p><a href={project.demo.href}>{project.demo.label}</a></p>{/if}
-      <h4>Pictures</h4>
-      {#if project.shots.length > 1}
-        <button type="button" data-pictures>Show the next picture</button>
+      {#if project.shots?.length}
+        <h4>Pictures</h4>
+        {#if project.shots.length > 1}
+          <button type="button" data-pictures>Show the next picture</button>
+        {/if}
+        <ul>
+          {#each project.shots as picture}<li>{picture.alt}</li>{/each}
+        </ul>
       {/if}
-      <ul>
-        {#each project.shots as picture}<li>{picture.alt}</li>{/each}
-      </ul>
       {#each projectSections as [label, field]}
         {#if project[field]?.length}
           <h4>{label}</h4>
           {#each project[field] as paragraph}<p>{paragraph}</p>{/each}
         {/if}
       {/each}
-      <h4>Built with</h4>
-      <p>{project.tech}</p>
+      {#if project.tech}<h4>Built with</h4><p>{project.tech}</p>{/if}
       {#if project.links.length}
         <ul>
           {#each project.links as link}

@@ -20,8 +20,8 @@ export function startWall({
   words,
   mirror,
   status,
-  openDemo,
-  isDemoOpen,
+  openPanel,
+  isPanelOpen,
 }) {
   const listeners = new AbortController();
   const listen = (target, type, handler, options) => {
@@ -7019,6 +7019,16 @@ export function startWall({
       `...XXX..`,
       `....XX..`,
     ],
+    bookIcon = [
+      `.XXXXXXXX`,
+      `XX......X`,
+      `XX.XXXX.X`,
+      `XX......X`,
+      `XX.XX...X`,
+      `XX......X`,
+      `XXXXXXXXX`,
+      `.XXXXXXXX`,
+    ],
     xo = `Work`,
     So = `Side`,
     Co = `Side project`,
@@ -7039,13 +7049,17 @@ export function startWall({
               k: "button",
               s: e.demo.label,
               href: e.demo.href,
-              icon: skylineIcon,
+              icon: e.slug === "notebook" ? bookIcon : skylineIcon,
             },
           ]
         : []),
-      { k: `gap`, h: 2 },
-      { k: `slides`, shots: e.shots, ratio: e.frame },
-      { k: `gap`, h: 8 },
+      ...(e.shots?.length
+        ? [
+            { k: "gap", h: 2 },
+            { k: "slides", shots: e.shots, ratio: e.frame },
+            { k: "gap", h: 8 },
+          ]
+        : []),
       ...projectSections.flatMap(([label, field]) =>
         e[field]?.length ? [ko(label, e[field])] : [],
       ),
@@ -7241,8 +7255,8 @@ export function startWall({
           path: `/work/${e.slug}`,
           title: Po(e.name),
           description: e.summary[0],
-          image: e.shots[0].src,
-          alt: `${e.name} open under Work: what it is, and its first picture`,
+          image: e.shots?.[0]?.src,
+          alt: e.shots?.[0]?.alt ?? e.name,
         }),
       ),
       No({
@@ -7464,7 +7478,7 @@ export function startWall({
     es(`wall-opened`, `yes`, !0));
   var ns = (e) => e.pointerType !== `mouse`;
   (listen(window, `pointermove`, (e) => {
-    if (isDemoOpen() || !e.isPrimary) return;
+    if (isPanelOpen() || !e.isPrimary) return;
     let [t, n] = K.toCell(e.clientX, e.clientY);
     if (Y.fx >= 0) {
       let e = Math.ceil(Math.max(Math.abs(t - Y.fx), Math.abs(n - Y.fy)) / 12);
@@ -7478,14 +7492,14 @@ export function startWall({
   }),
     listen(document.documentElement, `pointerleave`, () => Y.leave()),
     listen(window, `pointerdown`, (e) => {
-      if (isDemoOpen() || !e.isPrimary) return;
+      if (isPanelOpen() || !e.isPrimary) return;
       let [t, n] = K.toCell(e.clientX, e.clientY);
       Q.route === `home` && X.showingName
         ? (Y.move(t, n, ns(e), e.timeStamp), X.skip())
         : Y.down(t, n, ns(e), e.timeStamp);
     }),
     listen(window, `pointerup`, (e) => {
-      if (isDemoOpen() || !e.isPrimary) return;
+      if (isPanelOpen() || !e.isPrimary) return;
       let [t, n] = K.toCell(e.clientX, e.clientY);
       Y.up(t, n, e.timeStamp);
     }),
@@ -7514,7 +7528,7 @@ export function startWall({
       window,
       `wheel`,
       (e) => {
-        if (isDemoOpen()) return;
+        if (isPanelOpen()) return;
         e.preventDefault();
         let t = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
         Z[Q.route].page?.wheel((t * K.dpr) / K.fpx);
@@ -7522,7 +7536,7 @@ export function startWall({
       { passive: !1 },
     ),
     listen(window, `keydown`, (e) => {
-      if (isDemoOpen()) return;
+      if (isPanelOpen()) return;
       if (!(e.metaKey || e.ctrlKey || e.altKey)) {
         if (e.key === `t` || e.key === `T`) Q.nextTheme();
         else if (Q.route === `home` && (e.key === "b" || e.key === "B"))
@@ -7550,10 +7564,9 @@ export function startWall({
   (listen(window, `popstate`, rs),
     listen(document, `click`, (e) => {
       let t = e.target.closest(`a`);
-      if (!e.defaultPrevented && t?.getAttribute("href") === "#indexer-demo") {
+      if (!e.defaultPrevented && t && openPanel(t.getAttribute("href"))) {
         e.preventDefault();
         Y.cancel();
-        openDemo();
         return;
       }
       !t ||

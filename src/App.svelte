@@ -1,6 +1,7 @@
 <script>
   import { onMount } from 'svelte'
   import IndexerDemo from './IndexerDemo.svelte'
+  import Notebook from './Notebook.svelte'
   import PortfolioContent from './PortfolioContent.svelte'
   import { startWall } from './wall.js'
   import './style.css'
@@ -11,11 +12,17 @@
   let mirror = $state()
   let status = $state()
   let demoDialog = $state()
+  let notebookDialog = $state()
 
   onMount(() => startWall({
     canvas, sections, words, mirror, status,
-    openDemo: () => { if (!demoDialog.open) demoDialog.showModal() },
-    isDemoOpen: () => demoDialog.open,
+    openPanel: (href) => {
+      const panel = href === '#indexer-demo' ? demoDialog : href === '#engineering-notebook' ? notebookDialog : null
+      if (!panel) return false
+      if (!panel.open) panel.showModal()
+      return true
+    },
+    isPanelOpen: () => demoDialog?.open || notebookDialog?.open,
   }))
 </script>
 
@@ -32,3 +39,4 @@
 <p id="said" class="mirror" role="status" bind:this={status}></p>
 
 <IndexerDemo bind:dialog={demoDialog} />
+<Notebook bind:dialog={notebookDialog} />

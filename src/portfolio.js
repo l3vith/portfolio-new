@@ -146,6 +146,16 @@ export const projects = [
     ],
     links: [repo("chip8")],
   },
+  {
+    slug: "notebook",
+    name: "Notebook",
+    when: "Engineering notes",
+    summary: [
+      "A leatherbound notebook about the decisions behind my projects, what broke, and what I'd revisit.",
+    ],
+    demo: { label: "Open the notebook", href: "#engineering-notebook" },
+    links: [],
+  },
 ];
 
 export const about = {
