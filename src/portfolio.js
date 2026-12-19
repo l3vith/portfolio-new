@@ -40,6 +40,7 @@ export const projects = [
   },
   {
     slug: "indexer",
+    demo: { label: "Try the Indexer demo", href: "#indexer-demo" },
     name: "Indexer",
     when: "Document retrieval",
     summary: [

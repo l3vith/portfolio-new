@@ -1,3 +1,4 @@
+import { backdrops, drawSkyline, skylineIcon } from "./skyline.js";
 import {
   about,
   contact,
@@ -8,7 +9,15 @@ import {
 } from "./portfolio.js";
 
 // The reference canvas renderer owns frame timing, hit testing, and pixel compositing.
-export function startWall({ canvas, sections, words, mirror, status }) {
+export function startWall({
+  canvas,
+  sections,
+  words,
+  mirror,
+  status,
+  openDemo,
+  isDemoOpen,
+}) {
   const listeners = new AbortController();
   const listen = (target, type, handler, options) => {
     target.addEventListener(type, handler, {
@@ -2952,15 +2961,16 @@ export function startWall({ canvas, sections, words, mirror, status }) {
       y = n.hit(_, v, g, g);
     (y.hover && t.rect(_, v, g, g, 2),
       t.frame(_ - 1, v - 1, g + 2, g + 2, 1, 1));
-    let ee = i.backdrop === `clouds` ? Ot : kt,
+    let ee =
+        i.backdrop === `skyline`
+          ? skylineIcon
+          : i.backdrop === `clouds`
+            ? Ot
+            : kt,
       te = Math.floor(g / ee.length),
       b = (g - ee.length * te) >> 1;
     (t.sprite(ee, _ + b, v + b, y.hover ? 3 : 1, te),
-      y.click &&
-        i.setBackdrop(i.backdrop === `clouds` ? `dinos` : `clouds`, [
-          m + r.chip / 2,
-          h + r.chip / 2,
-        ]));
+      y.click && i.nextBackdrop([m + r.chip / 2, h + r.chip / 2]));
   }
   function nn(e) {
     let { g: t, ui: n } = e;
@@ -6805,7 +6815,7 @@ export function startWall({ canvas, sections, words, mirror, status }) {
             n +
             Math.max(0, (t.rows - t.top - n - e - Math.ceil(u / 12)) >> 1);
         } else {
-          let e = a && t.rows < 32 ? 10 : 6;
+          let e = n.backdrop === "skyline" ? 14 : a && t.rows < 32 ? 10 : 6;
           p = Math.max(t.top, t.top + ((t.rows - t.top - e - 12) >> 1));
         }
         let m = p * 12,
@@ -7015,6 +7025,16 @@ export function startWall({ canvas, sections, words, mirror, status }) {
       { k: `h2`, s: e.name },
       { k: `meta`, s: `${e.client ?? Co}. ${e.when}.` },
       ...Oo(e.summary),
+      ...(e.demo
+        ? [
+            {
+              k: "button",
+              s: e.demo.label,
+              href: e.demo.href,
+              icon: skylineIcon,
+            },
+          ]
+        : []),
       { k: `gap`, h: 2 },
       { k: `slides`, shots: e.shots, ratio: e.frame },
       { k: `gap`, h: 8 },
@@ -7384,7 +7404,9 @@ export function startWall({ canvas, sections, words, mirror, status }) {
     route: Yo[0],
     focus: -1,
     theme: ts(),
-    backdrop: $o(`wall-backdrop`) === `clouds` ? `clouds` : `dinos`,
+    backdrop: backdrops.includes($o("porto-backdrop"))
+      ? $o("porto-backdrop")
+      : backdrops[0],
     go(e, t, n = !0) {
       if (e === Q.route) return;
       let r = t ?? [q.cols >> 1, q.rows >> 1];
@@ -7405,12 +7427,18 @@ export function startWall({ canvas, sections, words, mirror, status }) {
       let e = (Q.theme + 1) % O.length;
       Q.setTheme(e, en(q, Q.route !== `home`, e));
     },
+    nextBackdrop(origin) {
+      this.setBackdrop(
+        backdrops[(backdrops.indexOf(this.backdrop) + 1) % backdrops.length],
+        origin,
+      );
+    },
     setBackdrop(e, t) {
       e !== Q.backdrop &&
         (K.ripple(t[0], t[1]),
         Vo.cancel(),
         (Q.backdrop = e),
-        es(`wall-backdrop`, e));
+        es("porto-backdrop", e));
     },
     replayIntro() {
       X.intro();
@@ -7428,7 +7456,7 @@ export function startWall({ canvas, sections, words, mirror, status }) {
     es(`wall-opened`, `yes`, !0));
   var ns = (e) => e.pointerType !== `mouse`;
   (listen(window, `pointermove`, (e) => {
-    if (!e.isPrimary) return;
+    if (isDemoOpen() || !e.isPrimary) return;
     let [t, n] = K.toCell(e.clientX, e.clientY);
     if (Y.fx >= 0) {
       let e = Math.ceil(Math.max(Math.abs(t - Y.fx), Math.abs(n - Y.fy)) / 12);
@@ -7442,14 +7470,14 @@ export function startWall({ canvas, sections, words, mirror, status }) {
   }),
     listen(document.documentElement, `pointerleave`, () => Y.leave()),
     listen(window, `pointerdown`, (e) => {
-      if (!e.isPrimary) return;
+      if (isDemoOpen() || !e.isPrimary) return;
       let [t, n] = K.toCell(e.clientX, e.clientY);
       Q.route === `home` && X.showingName
         ? (Y.move(t, n, ns(e), e.timeStamp), X.skip())
         : Y.down(t, n, ns(e), e.timeStamp);
     }),
     listen(window, `pointerup`, (e) => {
-      if (!e.isPrimary) return;
+      if (isDemoOpen() || !e.isPrimary) return;
       let [t, n] = K.toCell(e.clientX, e.clientY);
       Y.up(t, n, e.timeStamp);
     }),
@@ -7478,6 +7506,7 @@ export function startWall({ canvas, sections, words, mirror, status }) {
       window,
       `wheel`,
       (e) => {
+        if (isDemoOpen()) return;
         e.preventDefault();
         let t = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
         Z[Q.route].page?.wheel((t * K.dpr) / K.fpx);
@@ -7485,8 +7514,11 @@ export function startWall({ canvas, sections, words, mirror, status }) {
       { passive: !1 },
     ),
     listen(window, `keydown`, (e) => {
+      if (isDemoOpen()) return;
       if (!(e.metaKey || e.ctrlKey || e.altKey)) {
         if (e.key === `t` || e.key === `T`) Q.nextTheme();
+        else if (Q.route === `home` && (e.key === "b" || e.key === "B"))
+          Q.nextBackdrop(q.toggle);
         else if (Q.route === `home` && X.showingName)
           e.key !== `Tab` && e.key !== `Shift` && X.skip();
         else if (
@@ -7510,6 +7542,12 @@ export function startWall({ canvas, sections, words, mirror, status }) {
   (listen(window, `popstate`, rs),
     listen(document, `click`, (e) => {
       let t = e.target.closest(`a`);
+      if (!e.defaultPrevented && t?.getAttribute("href") === "#indexer-demo") {
+        e.preventDefault();
+        Y.cancel();
+        openDemo();
+        return;
+      }
       !t ||
         t.target ||
         t.origin !== location.origin ||
@@ -7607,9 +7645,18 @@ export function startWall({ canvas, sections, words, mirror, status }) {
       J.update(t));
     let n = Q.route === `home`,
       r = n && Q.backdrop === `dinos`,
-      i = n && !r;
+      i = n && Q.backdrop === "clouds";
     (r && (Vo.update(t, e, Y), Vo.drawLand(e, X.cover($))),
       J.drawBack($.g, e, i),
+      n &&
+        Q.backdrop === "skyline" &&
+        ($.g.paint(
+          Et,
+          q.width - q.pad * 12 - Et[0].length - 8,
+          q.top * 12 + 14,
+          W,
+        ),
+        drawSkyline($)),
       r && Vo.drawLife(e));
     let a = Z[Q.route];
     (Y.dragged && a.page?.drag(-Y.dragged),

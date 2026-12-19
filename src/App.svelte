@@ -1,16 +1,22 @@
 <script>
   import { onMount } from 'svelte'
+  import IndexerDemo from './IndexerDemo.svelte'
   import PortfolioContent from './PortfolioContent.svelte'
   import { startWall } from './wall.js'
   import './style.css'
 
-  let sections
-  let canvas
-  let words
-  let mirror
-  let status
+  let sections = $state()
+  let canvas = $state()
+  let words = $state()
+  let mirror = $state()
+  let status = $state()
+  let demoDialog = $state()
 
-  onMount(() => startWall({ canvas, sections, words, mirror, status }))
+  onMount(() => startWall({
+    canvas, sections, words, mirror, status,
+    openDemo: () => { if (!demoDialog.open) demoDialog.showModal() },
+    isDemoOpen: () => demoDialog.open,
+  }))
 </script>
 
 <nav id="sections" class="mirror" aria-label="Sections" bind:this={sections}>
@@ -24,3 +30,5 @@
   <PortfolioContent />
 </main>
 <p id="said" class="mirror" role="status" bind:this={status}></p>
+
+<IndexerDemo bind:dialog={demoDialog} />

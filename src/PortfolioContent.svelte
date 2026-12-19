@@ -12,6 +12,7 @@
       <h3>{project.name}</h3>
       <p>{project.client ? project.client + '. ' : ''}{project.when}.</p>
       {#each project.summary as paragraph}<p>{paragraph}</p>{/each}
+      {#if project.demo}<p><a href={project.demo.href}>{project.demo.label}</a></p>{/if}
       <h4>Pictures</h4>
       {#if project.shots.length > 1}
         <button type="button" data-pictures>Show the next picture</button>
