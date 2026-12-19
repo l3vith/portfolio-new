@@ -13,6 +13,7 @@
   let grab = $state(null)
   let leaf = $state(null)
   let reading = $state(false)
+  let closed = $state(false)
   let frame
   let moving = $state(false)
   const rest = { x: 0, y: 0, pitch: 32, roll: -17, zoom: 1 }
@@ -43,7 +44,7 @@
   function begin(event, type, direction = 0) {
     if (![0, 2].includes(event.button) || grab || leaf?.settling) return
     if (event.target.closest('a')) return
-    const mode = event.button === 2 || event.shiftKey ? 'book' : type
+    const mode = closed || event.button === 2 || event.shiftKey ? 'book' : type
     if (mode === 'sheet' && !notebookEntries[page + direction]) return
     const box = stage.getBoundingClientRect()
     const spread = stage.querySelector('.volume').offsetWidth * pose.zoom
@@ -56,7 +57,6 @@
       lastX: event.clientX, lastY: event.clientY, lastTime: event.timeStamp,
       vx: 0, vy: 0, speed: 0,
     }
-    if (mode === 'sheet') leaf = { direction, progress: 0, settling: false }
   }
 
   function move(event) {
@@ -72,6 +72,8 @@
     if (grab.type === 'sheet') {
       const radians = pose.roll * Math.PI / 180
       const across = dx * Math.cos(radians) + dy * Math.sin(radians)
+      if (!leaf && -across * grab.direction < 4) return
+      if (!leaf) leaf = { direction: grab.direction, progress: 0, settling: false }
       const progress = clamp(-across * grab.direction / (grab.spread * .53), 0, 1)
       grab.speed = clamp((progress - leaf.progress) / dt, -6, 6)
       leaf.progress = progress
@@ -94,10 +96,14 @@
     grab = null
     const recent = !cancelled && event.timeStamp - release.lastTime < 95
     if (leaf) {
+      if (leaf.progress < .005) {
+        leaf = null
+        return
+      }
       const speed = recent ? release.speed : 0
       const complete = !cancelled && (leaf.progress >= .32 || (leaf.progress > .16 && leaf.progress + speed * .065 > .38))
       settle(complete, speed)
-    } else if (recent && !reduced()) {
+    } else if (release.type === 'book' && recent && !reduced()) {
       let velocity = { x: release.vx, y: release.vy, roll: release.vx * .035, pitch: release.vy * .025 }
       animate((dt) => {
         const next = coast(pose, velocity, release.bounds, dt)
@@ -126,7 +132,7 @@
   }
 
   function turn(direction) {
-    if (grab || leaf || !notebookEntries[page + direction]) return
+    if (closed || grab || leaf || !notebookEntries[page + direction]) return
     leaf = { direction, progress: 0, settling: false }
     settle(true)
   }
@@ -150,6 +156,19 @@
     pose = { ...rest }
   }
 
+  function toggleCover() {
+    if (grab || leaf) return
+    halt()
+    reading = false
+    closed = !closed
+  }
+
+  function doubleClick(event) {
+    if (!event.target.closest?.('[data-notebook-scene] .volume') || event.target.closest('a')) return
+    event.preventDefault()
+    toggleCover()
+  }
+
   function keyboard(event) {
     if (event.altKey || event.ctrlKey || event.metaKey) return
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
@@ -160,7 +179,7 @@
 
 </script>
 
-<svelte:window onresize={fitViewport} onpointermove={move} onpointerup={finish} onpointercancel={(event) => finish(event, true)} />
+<svelte:window onresize={fitViewport} ondblclick={doubleClick} onpointermove={move} onpointerup={finish} onpointercancel={(event) => finish(event, true)} />
 
 {#snippet left(note, index)}
   <div class="masthead"><time datetime={note.date}>{formatDate.format(new Date(note.date))}</time><span>{note.project}</span></div>
@@ -183,16 +202,16 @@
 
 <div class="notebook" data-notebook-scene role="group" aria-label="Engineering notebook">
   <div class="stage" bind:this={stage} role="group" aria-label="Three-dimensional leatherbound notebook" onwheel={zoom}>
-    <div class={['volume', { dragging: grab?.type === 'book' || moving }]} style:transform={`translate3d(${pose.x}px,${pose.y}px,0) rotateX(${pose.pitch}deg) rotateZ(${pose.roll}deg) scale(${pose.zoom})`}>
+    <div class={['volume', { closed, dragging: grab?.type === 'book' || moving }]} style:transform={`translate3d(${pose.x}px,${pose.y}px,0) rotateX(${pose.pitch}deg) rotateZ(${pose.roll}deg) scale(${pose.zoom})`}>
       <div class="leather" aria-hidden="true"></div>
       <button class="cover-grip" aria-label="Grab the leather binding" title="Drag the leather edge" onpointerdown={(event) => begin(event, 'book')} onkeydown={keyboard}></button>
       <div class="page-block" aria-hidden="true"></div>
       <div class="ribbon" aria-hidden="true"></div>
-      <article class="sheet left" aria-hidden={Boolean(leaf)} onpointerdown={(event) => begin(event, 'sheet', -1)} oncontextmenu={(event) => event.preventDefault()}>
+      <article class="sheet left" inert={closed || Boolean(leaf)} onpointerdown={(event) => begin(event, 'sheet', -1)} oncontextmenu={(event) => event.preventDefault()}>
         {#if leaf?.direction === -1}{@render left(notebookEntries[page - 1], page - 1)}
         {:else}{@render left(entry, page)}{/if}
       </article>
-      <article class="sheet right" aria-hidden={Boolean(leaf)} onpointerdown={(event) => begin(event, 'sheet', 1)} oncontextmenu={(event) => event.preventDefault()}>
+      <article class="sheet right" inert={closed || Boolean(leaf)} onpointerdown={(event) => begin(event, 'sheet', 1)} oncontextmenu={(event) => event.preventDefault()}>
         {#if leaf?.direction === 1}{@render right(notebookEntries[page + 1], page + 1, false)}
         {:else}{@render right(entry, page, !leaf)}{/if}
       </article>
@@ -213,20 +232,36 @@
         </div>
       {/if}
 
-      <button class="spine" aria-label="Drag binding to move and tilt the book" title="Drag to move and tilt" onpointerdown={(event) => begin(event, 'book')} ondblclick={reset} onkeydown={keyboard}></button>
+      <button
+        class="front-cover"
+        aria-label="Reopen engineering notebook"
+        tabindex={closed ? 0 : -1}
+        aria-hidden={!closed}
+        onpointerdown={(event) => begin(event, 'book')}
+        onclick={(event) => { if (event.detail === 0) toggleCover() }}
+      >
+        <span class="cover-inside" aria-hidden="true"></span>
+        <span class="cover-title" aria-hidden="true">
+          <small>SMIT BARVE</small>
+          <strong>Engineering<br />Notebook</strong>
+          <span class="cover-emblem">✦</span>
+        </span>
+      </button>
+
+      <button class="spine" aria-label="Drag binding to move and tilt the book" title="Drag to move and tilt" onpointerdown={(event) => begin(event, 'book')} onclick={(event) => { if (event.detail === 0) toggleCover() }} onkeydown={keyboard}></button>
       <button class="corner previous" aria-label="Drag left corner right to turn back" disabled={page === 0} onpointerdown={(event) => begin(event, 'sheet', -1)} onclick={(event) => { if (event.detail === 0) turn(-1) }} onkeydown={keyboard}></button>
       <button class="corner next" aria-label="Drag right corner left to turn forward" disabled={page === notebookEntries.length - 1} onpointerdown={(event) => begin(event, 'sheet', 1)} onclick={(event) => { if (event.detail === 0) turn(1) }} onkeydown={keyboard}></button>
     </div>
   </div>
 
   <div class="book-controls">
-    <p>Grab the binding to fling. Drag anywhere on a sheet to turn it.</p>
+    <p>{closed ? 'Double-click the cover to reopen.' : 'Drag a sheet to turn it. Double-click to close.'}</p>
     <div class="actions">
-      <button onkeydown={keyboard} onclick={() => turn(-1)} disabled={page === 0 || !!leaf} aria-label="Previous entry">←</button>
+      <button onkeydown={keyboard} onclick={() => turn(-1)} disabled={closed || page === 0 || !!leaf} aria-label="Previous entry">←</button>
       <output aria-live="polite">{page + 1} / {notebookEntries.length}</output>
-      <button onkeydown={keyboard} onclick={() => turn(1)} disabled={page === notebookEntries.length - 1 || !!leaf} aria-label="Next entry">→</button>
+      <button onkeydown={keyboard} onclick={() => turn(1)} disabled={closed || page === notebookEntries.length - 1 || !!leaf} aria-label="Next entry">→</button>
       <button onkeydown={keyboard} onclick={reset}>Reset view</button>
-      <button aria-expanded={reading} onclick={() => reading = !reading}>{reading ? 'Back to book' : 'Read entry'}</button>
+      <button disabled={closed} aria-expanded={reading} onclick={() => reading = !reading}>{reading ? 'Back to book' : 'Read entry'}</button>
     </div>
   </div>
 
@@ -347,6 +382,64 @@
   button { color: inherit; font: inherit; cursor: pointer; }
   button:focus-visible, a:focus-visible { outline: 2px solid #e5a556; outline-offset: 2px; }
   button:disabled { cursor: default; opacity: .35; }
+  .front-cover {
+    position: absolute;
+    inset: -8px -11px -12px 50%;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    transform-origin: left center;
+    transform: translateZ(12px) rotateY(-180deg);
+    transform-style: preserve-3d;
+    visibility: hidden;
+    pointer-events: none;
+    touch-action: none;
+    transition: transform 360ms cubic-bezier(.25,.65,.25,1), visibility 0s linear 360ms;
+  }
+  .closed .front-cover {
+    transform: translateZ(12px) rotateY(0);
+    visibility: visible;
+    pointer-events: auto;
+    cursor: grab;
+    transition: transform 360ms cubic-bezier(.25,.65,.25,1), visibility 0s;
+  }
+  .front-cover:active { cursor: grabbing; }
+  .cover-title, .cover-inside {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    backface-visibility: hidden;
+    image-rendering: pixelated;
+    border: 4px solid #ab7145;
+  }
+  .cover-title {
+    color: #f8cd81;
+    align-content: center;
+    justify-items: center;
+    gap: .75em;
+    background: linear-gradient(90deg, #1c0c11aa, transparent 13%), url('/img/notebook/leather.png') 0 0 / 96px 96px;
+    box-shadow: 0 0 0 2px #371e1b, inset 0 0 0 5px #663820;
+    text-align: center;
+  }
+  .cover-title::before {
+    position: absolute;
+    inset: 9px;
+    border: 2px dashed #d3995e;
+    content: '';
+  }
+  .cover-title strong { font: bold clamp(17px, 3vw, 36px)/1.08 Georgia, serif; }
+  .cover-title small { font-size: .8em; letter-spacing: .15em; }
+  .cover-emblem { font-size: 1.5em; }
+  .cover-inside {
+    transform: rotateY(180deg);
+    background: url('/img/notebook/paper.png') 0 0 / 96px 96px;
+  }
+  .closed .sheet.left { visibility: hidden; transition: visibility 0s linear 300ms; }
+  .closed .leather, .closed .page-block, .closed .cover-grip {
+    clip-path: inset(0 0 0 50%);
+    transition: clip-path 320ms ease;
+  }
+  .closed .spine, .closed .corner { visibility: hidden; }
   .spine, .corner { position: absolute; padding: 0; touch-action: none; border: 0; transform: translateZ(5px); }
   .spine {
     inset: 0 calc(50% - 10px);
@@ -401,6 +494,7 @@
     .corner { width: 36px; height: 36px; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .volume { transition: none; }
+    .volume, .front-cover, .closed .front-cover, .closed .sheet.left,
+    .closed .leather, .closed .page-block, .closed .cover-grip { transition: none; }
   }
 </style>
