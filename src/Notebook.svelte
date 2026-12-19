@@ -1,11 +1,11 @@
 <script>
   import { onDestroy } from 'svelte'
   import { notebookEntries } from './notebook.js'
+  import { clamp, coast, swing, viewportBounds } from './notebook-motion.js'
 
   const formatDate = new Intl.DateTimeFormat('en-GB', {
     day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
   })
-  const clamp = (value, min, max) => Math.max(min, Math.min(max, value))
 
   let stage = $state()
   let page = $state(0)
@@ -13,69 +13,130 @@
   let grab = $state(null)
   let leaf = $state(null)
   let reading = $state(false)
-  let settleTimer
   let frame
+  let moving = $state(false)
+  const rest = { x: 0, y: 0, pitch: 32, roll: -17, zoom: 1 }
+  const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches
+  const boundsFor = (box) => viewportBounds(box, innerWidth, innerHeight)
   const entry = $derived(notebookEntries[page])
 
-  onDestroy(() => {
-    clearTimeout(settleTimer)
+  onDestroy(() => cancelAnimationFrame(frame))
+
+  function halt() {
     cancelAnimationFrame(frame)
-  })
+    moving = false
+  }
+
+  function animate(step) {
+    halt()
+    moving = true
+    let previous = performance.now()
+    const update = (now) => {
+      const dt = clamp((now - previous) / 1000, .001, .025)
+      previous = now
+      if (step(dt)) frame = requestAnimationFrame(update)
+      else moving = false
+    }
+    frame = requestAnimationFrame(update)
+  }
 
   function begin(event, type, direction = 0) {
-    if (event.button !== 0 || grab || leaf?.settling) return
-    if (type === 'sheet' && !notebookEntries[page + direction]) return
+    if (![0, 2].includes(event.button) || grab || leaf?.settling) return
+    if (event.target.closest('a')) return
+    const mode = event.button === 2 || event.shiftKey ? 'book' : type
+    if (mode === 'sheet' && !notebookEntries[page + direction]) return
+    const box = stage.getBoundingClientRect()
+    const spread = stage.querySelector('.volume').offsetWidth * pose.zoom
+    halt()
     event.preventDefault()
     event.currentTarget.setPointerCapture(event.pointerId)
     grab = {
-      id: event.pointerId, type, direction, x: event.clientX,
-      y: event.clientY, pose: { ...pose },
+      id: event.pointerId, type: mode, direction, x: event.clientX, y: event.clientY,
+      pose: { ...pose }, bounds: boundsFor(box), spread,
+      lastX: event.clientX, lastY: event.clientY, lastTime: event.timeStamp,
+      vx: 0, vy: 0, speed: 0,
     }
-    if (type === 'sheet') leaf = { direction, progress: 0, settling: false }
+    if (mode === 'sheet') leaf = { direction, progress: 0, settling: false }
   }
 
   function move(event) {
     if (grab?.id !== event.pointerId) return
     const dx = event.clientX - grab.x
     const dy = event.clientY - grab.y
-    const box = stage.getBoundingClientRect()
+    const dt = clamp((event.timeStamp - grab.lastTime) / 1000, .008, .12)
+    grab.vx = clamp((event.clientX - grab.lastX) / dt, -2800, 2800)
+    grab.vy = clamp((event.clientY - grab.lastY) / dt, -2800, 2800)
+    grab.lastX = event.clientX
+    grab.lastY = event.clientY
+    grab.lastTime = event.timeStamp
     if (grab.type === 'sheet') {
       const radians = pose.roll * Math.PI / 180
       const across = dx * Math.cos(radians) + dy * Math.sin(radians)
-      leaf.progress = clamp(-across * grab.direction / (box.width * .44), 0, 1)
+      const progress = clamp(-across * grab.direction / (grab.spread * .53), 0, 1)
+      grab.speed = clamp((progress - leaf.progress) / dt, -6, 6)
+      leaf.progress = progress
     } else {
       const original = grab.pose
+      const { left, right, top, bottom } = grab.bounds
       pose = {
         ...original,
-        x: clamp(original.x + dx * .7, -box.width * .28, box.width * .28),
-        y: clamp(original.y + dy * .7, -box.height * .28, box.height * .28),
-        pitch: clamp(original.pitch + dy * .13, 8, 60),
-        roll: clamp(original.roll + dx * .12, -48, 36),
+        x: clamp(original.x + dx, left, right),
+        y: clamp(original.y + dy, top, bottom),
+        pitch: clamp(original.pitch + dy * .055, 7, 67),
+        roll: clamp(original.roll + dx * .065, -65, 65),
       }
     }
   }
 
   function finish(event, cancelled = false) {
     if (grab?.id !== event.pointerId) return
+    const release = grab
     grab = null
-    if (leaf) settle(!cancelled && leaf.progress >= .28)
+    const recent = !cancelled && event.timeStamp - release.lastTime < 95
+    if (leaf) {
+      const speed = recent ? release.speed : 0
+      const complete = !cancelled && (leaf.progress >= .32 || (leaf.progress > .16 && leaf.progress + speed * .065 > .38))
+      settle(complete, speed)
+    } else if (recent && !reduced()) {
+      let velocity = { x: release.vx, y: release.vy, roll: release.vx * .035, pitch: release.vy * .025 }
+      animate((dt) => {
+        const next = coast(pose, velocity, release.bounds, dt)
+        pose = next.pose
+        velocity = next.velocity
+        return Math.hypot(velocity.x, velocity.y) > 6 || Math.abs(velocity.roll) + Math.abs(velocity.pitch) > 1
+      })
+    }
   }
 
-  function settle(complete) {
-    const target = complete ? page + leaf.direction : page
-    leaf = { ...leaf, progress: complete ? 1 : 0, settling: true }
-    settleTimer = setTimeout(() => {
-      page = target
-      leaf = null
-    }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 280)
+  function settle(complete, velocity = 0) {
+    const target = complete ? 1 : 0
+    const nextPage = complete ? page + leaf.direction : page
+    const land = () => { page = nextPage; leaf = null; return false }
+    if (reduced()) { land(); return }
+    leaf.settling = true
+    let elapsed = 0
+    animate((dt) => {
+      elapsed += dt
+      const state = swing(leaf.progress, velocity, target, dt)
+      leaf.progress = state.progress
+      velocity = state.speed
+      if (elapsed > .62 || (Math.abs(leaf.progress - target) < .004 && Math.abs(velocity) < .05)) return land()
+      return true
+    })
   }
 
   function turn(direction) {
     if (grab || leaf || !notebookEntries[page + direction]) return
     leaf = { direction, progress: 0, settling: false }
-    frame = requestAnimationFrame(() => {
-      frame = requestAnimationFrame(() => settle(true))
-    })
+    settle(true)
+  }
+
+  function fitViewport() {
+    if (!stage || grab || leaf) return
+    halt()
+    const { left, right, top, bottom } = boundsFor(stage.getBoundingClientRect())
+    pose.x = clamp(pose.x, left, right)
+    pose.y = clamp(pose.y, top, bottom)
   }
 
   function zoom(event) {
@@ -84,7 +145,9 @@
   }
 
   function reset() {
-    if (!grab) pose = { x: 0, y: 0, pitch: 32, roll: -17, zoom: 1 }
+    if (grab || leaf) return
+    halt()
+    pose = { ...rest }
   }
 
   function keyboard(event) {
@@ -97,7 +160,7 @@
 
 </script>
 
-<svelte:window onpointermove={move} onpointerup={finish} onpointercancel={(event) => finish(event, true)} />
+<svelte:window onresize={fitViewport} onpointermove={move} onpointerup={finish} onpointercancel={(event) => finish(event, true)} />
 
 {#snippet left(note, index)}
   <div class="masthead"><time datetime={note.date}>{formatDate.format(new Date(note.date))}</time><span>{note.project}</span></div>
@@ -120,22 +183,23 @@
 
 <div class="notebook" data-notebook-scene role="group" aria-label="Engineering notebook">
   <div class="stage" bind:this={stage} role="group" aria-label="Three-dimensional leatherbound notebook" onwheel={zoom}>
-    <div class={['volume', { dragging: grab?.type === 'book' }]} style:transform={`translate3d(${pose.x}px,${pose.y}px,0) rotateX(${pose.pitch}deg) rotateZ(${pose.roll}deg) scale(${pose.zoom})`}>
+    <div class={['volume', { dragging: grab?.type === 'book' || moving }]} style:transform={`translate3d(${pose.x}px,${pose.y}px,0) rotateX(${pose.pitch}deg) rotateZ(${pose.roll}deg) scale(${pose.zoom})`}>
       <div class="leather" aria-hidden="true"></div>
+      <button class="cover-grip" aria-label="Grab the leather binding" title="Drag the leather edge" onpointerdown={(event) => begin(event, 'book')} onkeydown={keyboard}></button>
       <div class="page-block" aria-hidden="true"></div>
       <div class="ribbon" aria-hidden="true"></div>
-      <article class="sheet left" aria-hidden={Boolean(leaf)}>
+      <article class="sheet left" aria-hidden={Boolean(leaf)} onpointerdown={(event) => begin(event, 'sheet', -1)} oncontextmenu={(event) => event.preventDefault()}>
         {#if leaf?.direction === -1}{@render left(notebookEntries[page - 1], page - 1)}
         {:else}{@render left(entry, page)}{/if}
       </article>
-      <article class="sheet right" aria-hidden={Boolean(leaf)}>
+      <article class="sheet right" aria-hidden={Boolean(leaf)} onpointerdown={(event) => begin(event, 'sheet', 1)} oncontextmenu={(event) => event.preventDefault()}>
         {#if leaf?.direction === 1}{@render right(notebookEntries[page + 1], page + 1, false)}
         {:else}{@render right(entry, page, !leaf)}{/if}
       </article>
 
       {#if leaf}
         <div
-          class={['leaf', leaf.direction > 0 ? 'forward' : 'backward', { settling: leaf.settling }]}
+          class={['leaf', leaf.direction > 0 ? 'forward' : 'backward']}
           style:--angle={(leaf.progress * -180 * leaf.direction) + 'deg'}
           aria-hidden="true"
         >
@@ -156,7 +220,7 @@
   </div>
 
   <div class="book-controls">
-    <p>Drag the spine to move. Pull a corner to turn.</p>
+    <p>Grab the binding to fling. Drag anywhere on a sheet to turn it.</p>
     <div class="actions">
       <button onkeydown={keyboard} onclick={() => turn(-1)} disabled={page === 0 || !!leaf} aria-label="Previous entry">←</button>
       <output aria-live="polite">{page + 1} / {notebookEntries.length}</output>
@@ -208,12 +272,31 @@
   .leather {
     inset: -9px -11px -13px;
     transform: translateZ(-12px);
-    background: repeating-conic-gradient(#fff1 0 25%, #0002 0 50%, transparent 0 75%, #0001 0) 0 0 / 8px 8px,
-      linear-gradient(90deg, #4b281d, #78472b 47%, #3b2019 50%, #794528 53%, #522a20);
+    image-rendering: pixelated;
+    background: linear-gradient(90deg, #1e090b44, transparent 38%, #1d08074d 50%, transparent 64%),
+      url('/img/notebook/leather.png') 0 0 / 96px 96px;
     border: 4px solid #b07a4e;
     outline: 3px solid #311915;
     box-shadow: inset 0 0 0 4px #48241b, 18px 18px 0 7px #0006;
   }
+  .leather::after {
+    content: '';
+    position: absolute;
+    inset: 2px;
+    border: 2px dashed #cd925b;
+    opacity: .75;
+  }
+  .cover-grip {
+    position: absolute;
+    inset: -10px -11px -13px;
+    z-index: -1;
+    transform: translateZ(-2px);
+    background: transparent;
+    border: 0;
+    cursor: grab;
+    touch-action: none;
+  }
+  .cover-grip:active { cursor: grabbing; }
   .page-block {
     inset: 0 -2px -8px;
     transform: translateZ(-5px);
@@ -225,17 +308,22 @@
     left: 52%;
     width: 14px;
     height: 26px;
-    background: #a94b4d;
+    background: url('/img/notebook/ribbon.png') 0 0 / 96px 96px;
+    image-rendering: pixelated;
     transform: translateZ(-3px) rotateZ(-14deg);
-    clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 76%, 0 100%);
+    clip-path: polygon(0 0, 100% 0, 100% 100%, 75% 100%, 75% 84%, 25% 84%, 25% 100%, 0 100%);
   }
   .sheet, .leaf { position: absolute; top: 0; bottom: 0; width: 50%; }
   .sheet, .face {
     box-sizing: border-box;
     padding: 1.65em 1.45em 22px;
     overflow: hidden;
-    background: repeating-linear-gradient(0deg, #ba835719 0 1px, transparent 1px 18px), #efe0bb;
+    background: repeating-linear-gradient(0deg, #92674426 0 1px, transparent 1px 18px),
+      url('/img/notebook/paper.png') 0 0 / 96px 96px;
+    image-rendering: pixelated;
   }
+  .sheet { touch-action: none; cursor: ew-resize; user-select: none; }
+  .sheet:active { cursor: grabbing; }
   .sheet.left { left: 0; }
   .sheet.right { left: 50%; }
   .left { box-shadow: inset -13px 0 17px -10px #76583d, inset 2px 0 #ddbc8c; }
@@ -245,7 +333,6 @@
     transform-style: preserve-3d;
     pointer-events: none;
   }
-  .leaf.settling { transition: transform 280ms cubic-bezier(.2,.55,.25,1); }
   .leaf.forward { left: 50%; transform-origin: left center; }
   .leaf.backward { left: 0; transform-origin: right center; }
   .face { position: absolute; inset: 0; backface-visibility: hidden; }
@@ -314,6 +401,6 @@
     .corner { width: 36px; height: 36px; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .volume, .leaf.settling { transition: none; }
+    .volume { transition: none; }
   }
 </style>
