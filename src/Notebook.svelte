@@ -7,16 +7,16 @@
     day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
   })
 
+  const rest = { x: 0, y: 0, pitch: 19, roll: -7, zoom: 1 }
   let stage = $state()
   let page = $state(0)
-  let pose = $state({ x: 0, y: 0, pitch: 32, roll: -17, zoom: 1 })
+  let pose = $state({ ...rest })
   let grab = $state(null)
   let leaf = $state(null)
   let reading = $state(false)
   let closed = $state(false)
   let frame
   let moving = $state(false)
-  const rest = { x: 0, y: 0, pitch: 32, roll: -17, zoom: 1 }
   const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches
   const boundsFor = (box) => viewportBounds(box, innerWidth, innerHeight)
   const entry = $derived(notebookEntries[page])
@@ -203,14 +203,33 @@
 <div class="notebook" data-notebook-scene role="group" aria-label="Engineering notebook">
   <div class="stage" bind:this={stage} role="group" aria-label="Three-dimensional leatherbound notebook" onwheel={zoom}>
     <div class={['volume', { closed, dragging: grab?.type === 'book' || moving }]} style:transform={`translate3d(${pose.x}px,${pose.y}px,0) rotateX(${pose.pitch}deg) rotateZ(${pose.roll}deg) scale(${pose.zoom})`}>
-      <div class="leather" aria-hidden="true"></div>
+      <div class="leather base" aria-hidden="true"></div>
       <button class="cover-grip" aria-label="Grab the leather binding" title="Drag the leather edge" onpointerdown={(event) => begin(event, 'book')} onkeydown={keyboard}></button>
-      <div class="page-block" aria-hidden="true"></div>
+      <div class="page-block base" aria-hidden="true"></div>
       <div class="ribbon" aria-hidden="true"></div>
-      <article class="sheet left" inert={closed || Boolean(leaf)} onpointerdown={(event) => begin(event, 'sheet', -1)} oncontextmenu={(event) => event.preventDefault()}>
+      <div class="front-half">
+        <div class="leather cover-backing" aria-hidden="true"></div>
+        <div class="page-block" aria-hidden="true"></div>
+        <article class="sheet left" inert={closed || Boolean(leaf)} onpointerdown={(event) => begin(event, 'sheet', -1)} oncontextmenu={(event) => event.preventDefault()}>
         {#if leaf?.direction === -1}{@render left(notebookEntries[page - 1], page - 1)}
         {:else}{@render left(entry, page)}{/if}
-      </article>
+        </article>
+      <button
+        class="front-cover"
+        aria-label="Reopen engineering notebook"
+        tabindex={closed ? 0 : -1}
+        aria-hidden={!closed}
+        onpointerdown={(event) => begin(event, 'book')}
+        onclick={(event) => { if (event.detail === 0) toggleCover() }}
+      >
+        <span class="cover-title" aria-hidden="true">
+          <small>SMIT BARVE</small>
+          <strong>Engineering<br />Notebook</strong>
+          <span class="cover-emblem">✦</span>
+        </span>
+      </button>
+
+      </div>
       <article class="sheet right" inert={closed || Boolean(leaf)} onpointerdown={(event) => begin(event, 'sheet', 1)} oncontextmenu={(event) => event.preventDefault()}>
         {#if leaf?.direction === 1}{@render right(notebookEntries[page + 1], page + 1, false)}
         {:else}{@render right(entry, page, !leaf)}{/if}
@@ -232,21 +251,6 @@
         </div>
       {/if}
 
-      <button
-        class="front-cover"
-        aria-label="Reopen engineering notebook"
-        tabindex={closed ? 0 : -1}
-        aria-hidden={!closed}
-        onpointerdown={(event) => begin(event, 'book')}
-        onclick={(event) => { if (event.detail === 0) toggleCover() }}
-      >
-        <span class="cover-inside" aria-hidden="true"></span>
-        <span class="cover-title" aria-hidden="true">
-          <small>SMIT BARVE</small>
-          <strong>Engineering<br />Notebook</strong>
-          <span class="cover-emblem">✦</span>
-        </span>
-      </button>
 
       <button class="spine" aria-label="Drag binding to move and tilt the book" title="Drag to move and tilt" onpointerdown={(event) => begin(event, 'book')} onclick={(event) => { if (event.detail === 0) toggleCover() }} onkeydown={keyboard}></button>
       <button class="corner previous" aria-label="Drag left corner right to turn back" disabled={page === 0} onpointerdown={(event) => begin(event, 'sheet', -1)} onclick={(event) => { if (event.detail === 0) turn(-1) }} onkeydown={keyboard}></button>
@@ -288,7 +292,7 @@
   .stage {
     display: grid;
     place-items: center;
-    perspective: 1150px;
+    perspective: 1700px;
     min-width: 0;
     min-height: 0;
   }
@@ -303,6 +307,16 @@
     font-size: clamp(8px, 1.04vw, 13px);
   }
   .volume.dragging { transition: none; }
+  .front-half {
+    position: absolute;
+    inset: 0 50% 0 0;
+    transform-origin: right center;
+    transform-style: preserve-3d;
+    transform: translateZ(1px) rotateY(0deg);
+    transition: transform 520ms cubic-bezier(.32,.02,.2,1);
+  }
+  .closed .front-half { transform: translateZ(12px) rotateY(180deg); }
+  .front-half .sheet { width: 100%; backface-visibility: hidden; }
   .leather, .page-block, .ribbon { position: absolute; pointer-events: none; }
   .leather {
     inset: -9px -11px -13px;
@@ -314,6 +328,9 @@
     outline: 3px solid #311915;
     box-shadow: inset 0 0 0 4px #48241b, 18px 18px 0 7px #0006;
   }
+  .base.leather, .base.page-block, .cover-grip { left: 50%; }
+  .cover-backing { right: 0; }
+  .front-half .page-block { right: 0; }
   .leather::after {
     content: '';
     position: absolute;
@@ -353,7 +370,8 @@
     box-sizing: border-box;
     padding: 1.65em 1.45em 22px;
     overflow: hidden;
-    background: repeating-linear-gradient(0deg, #92674426 0 1px, transparent 1px 18px),
+    background: repeating-linear-gradient(0deg, #9267441c 0 1px, transparent 1px 18px),
+      linear-gradient(#fff8e340, #fff8e340),
       url('/img/notebook/paper.png') 0 0 / 96px 96px;
     image-rendering: pixelated;
   }
@@ -384,31 +402,21 @@
   button:disabled { cursor: default; opacity: .35; }
   .front-cover {
     position: absolute;
-    inset: -8px -11px -12px 50%;
+    inset: -9px 0 -13px -11px;
     padding: 0;
-    border: 0;
     background: transparent;
-    transform-origin: left center;
-    transform: translateZ(12px) rotateY(-180deg);
-    transform-style: preserve-3d;
-    visibility: hidden;
+    border: 0;
+    transform: rotateY(180deg) translateZ(15px);
+    backface-visibility: hidden;
     pointer-events: none;
     touch-action: none;
-    transition: transform 360ms cubic-bezier(.25,.65,.25,1), visibility 0s linear 360ms;
   }
-  .closed .front-cover {
-    transform: translateZ(12px) rotateY(0);
-    visibility: visible;
-    pointer-events: auto;
-    cursor: grab;
-    transition: transform 360ms cubic-bezier(.25,.65,.25,1), visibility 0s;
-  }
+  .closed .front-cover { pointer-events: auto; cursor: grab; }
   .front-cover:active { cursor: grabbing; }
-  .cover-title, .cover-inside {
+  .cover-title {
     position: absolute;
     inset: 0;
     display: grid;
-    backface-visibility: hidden;
     image-rendering: pixelated;
     border: 4px solid #ab7145;
   }
@@ -430,15 +438,6 @@
   .cover-title strong { font: bold clamp(17px, 3vw, 36px)/1.08 Georgia, serif; }
   .cover-title small { font-size: .8em; letter-spacing: .15em; }
   .cover-emblem { font-size: 1.5em; }
-  .cover-inside {
-    transform: rotateY(180deg);
-    background: url('/img/notebook/paper.png') 0 0 / 96px 96px;
-  }
-  .closed .sheet.left { visibility: hidden; transition: visibility 0s linear 300ms; }
-  .closed .leather, .closed .page-block, .closed .cover-grip {
-    clip-path: inset(0 0 0 50%);
-    transition: clip-path 320ms ease;
-  }
   .closed .spine, .closed .corner { visibility: hidden; }
   .spine, .corner { position: absolute; padding: 0; touch-action: none; border: 0; transform: translateZ(5px); }
   .spine {
@@ -489,12 +488,11 @@
   .reading .folio { display: none; }
   @media (max-width: 760px) {
     .notebook { inset: 12vh 3vw 13vh; }
-    .volume { width: min(76%, 490px); height: min(53%, 300px); }
+    .volume { width: min(84%, 490px); height: min(54%, 310px); font-size: clamp(8px, 2.4vw, 11px); }
     .sheet, .face { padding: 1.3em 1.05em 16px; }
     .corner { width: 36px; height: 36px; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .volume, .front-cover, .closed .front-cover, .closed .sheet.left,
-    .closed .leather, .closed .page-block, .closed .cover-grip { transition: none; }
+    .volume, .front-half { transition: none; }
   }
 </style>
