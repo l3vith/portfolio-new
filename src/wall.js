@@ -1,4 +1,9 @@
-import { backdrops, drawSkyline, skylineIcon } from "./skyline.js";
+import {
+  backdrops,
+  drawSkyline,
+  skylineIcon,
+  skylineColors,
+} from "./skyline.js";
 import {
   about,
   contact,
@@ -2581,6 +2586,9 @@ export function startWall({
           (this.lut[32] = k(e.trail)));
         ravenColors.forEach(
           (color, index) => (this.lut[33 + index] = k(color)),
+        );
+        skylineColors.forEach(
+          (color, index) => (this.lut[39 + index] = k(color)),
         );
         let i = 22;
         if (
@@ -6815,7 +6823,7 @@ export function startWall({
             n +
             Math.max(0, (t.rows - t.top - n - e - Math.ceil(u / 12)) >> 1);
         } else {
-          let e = n.backdrop === "skyline" ? 14 : a && t.rows < 32 ? 10 : 6;
+          let e = n.backdrop === "skyline" ? 18 : a && t.rows < 32 ? 10 : 6;
           p = Math.max(t.top, t.top + ((t.rows - t.top - e - 12) >> 1));
         }
         let m = p * 12,
