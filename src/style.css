@@ -1,0 +1,69 @@
+html,
+body {
+  overscroll-behavior: none;
+  -webkit-user-select: none;
+  user-select: none;
+  background: #000;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+#wall {
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  display: block;
+}
+#words {
+  pointer-events: none;
+  touch-action: none;
+  white-space: nowrap;
+  position: absolute;
+  overflow: clip;
+}
+#words > div {
+  width: 100%;
+  position: absolute;
+  inset: 0 auto auto 0;
+}
+#words p,
+#words a {
+  box-sizing: border-box;
+  color: #0000;
+  white-space: normal;
+  pointer-events: auto;
+  -webkit-user-select: text;
+  user-select: text;
+  outline: none;
+  margin: 0;
+  text-decoration: none;
+  display: block;
+}
+#words span {
+  white-space: pre;
+  width: 100%;
+  display: inline-block;
+}
+#words ::selection {
+  background: var(--pick);
+  color: #0000;
+}
+@media (pointer: fine) {
+  #wall,
+  #words,
+  #words a {
+    cursor: none;
+  }
+}
+.mirror {
+  clip-path: inset(50%);
+  white-space: nowrap;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  position: fixed;
+  inset: 0 auto auto 0;
+  overflow: hidden;
+}
