@@ -153,7 +153,6 @@ export const projects = [
     summary: [
       "A leatherbound notebook about the decisions behind my projects, what broke, and what I'd revisit.",
     ],
-    demo: { label: "Open the notebook", href: "#engineering-notebook" },
     links: [],
   },
 ];

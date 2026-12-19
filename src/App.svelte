@@ -12,17 +12,18 @@
   let mirror = $state()
   let status = $state()
   let demoDialog = $state()
-  let notebookDialog = $state()
+  let notebookOpen = $state(false)
 
   onMount(() => startWall({
     canvas, sections, words, mirror, status,
     openPanel: (href) => {
-      const panel = href === '#indexer-demo' ? demoDialog : href === '#engineering-notebook' ? notebookDialog : null
+      const panel = href === '#indexer-demo' ? demoDialog : null
       if (!panel) return false
       if (!panel.open) panel.showModal()
       return true
     },
-    isPanelOpen: () => demoDialog?.open || notebookDialog?.open,
+    isPanelOpen: () => demoDialog?.open,
+    onPathChange: (path) => { notebookOpen = path === "/work/notebook" },
   }))
 </script>
 
@@ -39,4 +40,4 @@
 <p id="said" class="mirror" role="status" bind:this={status}></p>
 
 <IndexerDemo bind:dialog={demoDialog} />
-<Notebook bind:dialog={notebookDialog} />
+{#if notebookOpen}<Notebook />{/if}

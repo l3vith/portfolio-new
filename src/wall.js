@@ -22,6 +22,7 @@ export function startWall({
   status,
   openPanel,
   isPanelOpen,
+  onPathChange,
 }) {
   const listeners = new AbortController();
   const listen = (target, type, handler, options) => {
@@ -7019,16 +7020,6 @@ export function startWall({
       `...XXX..`,
       `....XX..`,
     ],
-    bookIcon = [
-      `.XXXXXXXX`,
-      `XX......X`,
-      `XX.XXXX.X`,
-      `XX......X`,
-      `XX.XX...X`,
-      `XX......X`,
-      `XXXXXXXXX`,
-      `.XXXXXXXX`,
-    ],
     xo = `Work`,
     So = `Side`,
     Co = `Side project`,
@@ -7039,6 +7030,7 @@ export function startWall({
     Oo = (e) => e.map((e) => ({ k: `p`, s: e })),
     ko = (e, t) => ({ k: `row`, label: e, body: Oo(t) });
   function Ao(e) {
+    if (e.slug === "notebook") return [];
     return [
       { k: `h2`, s: e.name },
       { k: `meta`, s: `${e.client ?? Co}. ${e.when}.` },
@@ -7049,7 +7041,7 @@ export function startWall({
               k: "button",
               s: e.demo.label,
               href: e.demo.href,
-              icon: e.slug === "notebook" ? bookIcon : skylineIcon,
+              icon: skylineIcon,
             },
           ]
         : []),
@@ -7104,7 +7096,10 @@ export function startWall({
         return (
           (r && r.w === this.view.w) ||
             ((r = new fr(
-              [...fa(t, n.client ? xo : So), ...Ao(n)],
+              [
+                ...fa(t, n.slug === "notebook" ? n.name : n.client ? xo : So),
+                ...Ao(n),
+              ],
               this.view.w,
               this.view.h,
             )),
@@ -7399,7 +7394,11 @@ export function startWall({
   var Zo = ``;
   function Qo() {
     let e = location.pathname;
-    e !== Zo && ((Zo = e), (document.title = Io(e).title));
+    if (e !== Zo) {
+      Zo = e;
+      document.title = Io(e).title;
+      onPathChange(e);
+    }
   }
   function $o(e, t = !1) {
     try {
@@ -7479,6 +7478,10 @@ export function startWall({
   var ns = (e) => e.pointerType !== `mouse`;
   (listen(window, `pointermove`, (e) => {
     if (isPanelOpen() || !e.isPrimary) return;
+    if (e.target.closest?.("[data-notebook-scene]")) {
+      Y.leave();
+      return;
+    }
     let [t, n] = K.toCell(e.clientX, e.clientY);
     if (Y.fx >= 0) {
       let e = Math.ceil(Math.max(Math.abs(t - Y.fx), Math.abs(n - Y.fy)) / 12);
@@ -7492,14 +7495,24 @@ export function startWall({
   }),
     listen(document.documentElement, `pointerleave`, () => Y.leave()),
     listen(window, `pointerdown`, (e) => {
-      if (isPanelOpen() || !e.isPrimary) return;
+      if (
+        isPanelOpen() ||
+        !e.isPrimary ||
+        e.target.closest?.("[data-notebook-scene]")
+      )
+        return;
       let [t, n] = K.toCell(e.clientX, e.clientY);
       Q.route === `home` && X.showingName
         ? (Y.move(t, n, ns(e), e.timeStamp), X.skip())
         : Y.down(t, n, ns(e), e.timeStamp);
     }),
     listen(window, `pointerup`, (e) => {
-      if (isPanelOpen() || !e.isPrimary) return;
+      if (
+        isPanelOpen() ||
+        !e.isPrimary ||
+        e.target.closest?.("[data-notebook-scene]")
+      )
+        return;
       let [t, n] = K.toCell(e.clientX, e.clientY);
       Y.up(t, n, e.timeStamp);
     }),
@@ -7528,7 +7541,8 @@ export function startWall({
       window,
       `wheel`,
       (e) => {
-        if (isPanelOpen()) return;
+        if (isPanelOpen() || e.target.closest?.("[data-notebook-scene]"))
+          return;
         e.preventDefault();
         let t = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
         Z[Q.route].page?.wheel((t * K.dpr) / K.fpx);
@@ -7536,7 +7550,7 @@ export function startWall({
       { passive: !1 },
     ),
     listen(window, `keydown`, (e) => {
-      if (isPanelOpen()) return;
+      if (isPanelOpen() || e.defaultPrevented) return;
       if (!(e.metaKey || e.ctrlKey || e.altKey)) {
         if (e.key === `t` || e.key === `T`) Q.nextTheme();
         else if (Q.route === `home` && (e.key === "b" || e.key === "B"))
